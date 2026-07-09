@@ -41,7 +41,8 @@ func main() {
 	wz := wazuh.New(cfg.Wazuh)
 	checker := abuseipdb.New(cfg.AbuseIPDB.APIKey)
 	eval := pipeline.New(repo, checker, cfg.AbuseIPDB.ScoreThreshold)
-	sched := scheduler.New(repo, wz, eval, cfg.Scheduler.IntervalMinutes, cfg.Scheduler.LookbackHours)
+	sched := scheduler.New(repo, wz, eval, cfg.Scheduler.IntervalMinutes,
+		cfg.Scheduler.LookbackHours, cfg.AbuseIPDB.RecheckDays)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

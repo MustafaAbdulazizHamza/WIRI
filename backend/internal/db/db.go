@@ -5,6 +5,7 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 
 	_ "modernc.org/sqlite" // pure-Go, CGO-free SQLite driver
 )
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS tracked_ips (
                      CHECK (user_status IN ('Pending','Blocked','Not Blocked','Safe')),
     first_seen       TIMESTAMP NOT NULL,
     last_seen        TIMESTAMP NOT NULL,
+    last_checked     TIMESTAMP,
     occurrence_count INTEGER NOT NULL DEFAULT 1
 );
 
@@ -51,5 +53,24 @@ func Open(path string) (*sql.DB, error) {
 		sqlDB.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	if err := migrate(sqlDB); err != nil {
+		sqlDB.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
 	return sqlDB, nil
+}
+
+// migrate applies idempotent, backward-compatible schema tweaks to databases
+// created by older versions (CREATE TABLE IF NOT EXISTS won't add new columns).
+func migrate(db *sql.DB) error {
+	// Add last_checked to pre-aging databases; ignore "duplicate column".
+	if _, err := db.Exec(`ALTER TABLE tracked_ips ADD COLUMN last_checked TIMESTAMP`); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column") {
+		return err
+	}
+	// Backfill existing rows so aging has a sensible baseline.
+	if _, err := db.Exec(`UPDATE tracked_ips SET last_checked = last_seen WHERE last_checked IS NULL`); err != nil {
+		return err
+	}
+	return nil
 }

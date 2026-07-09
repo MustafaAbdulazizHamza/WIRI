@@ -21,6 +21,7 @@ type Scheduler struct {
 	interval    time.Duration
 	intervalMin int
 	lookback    int  // initial/seed lookback in hours
+	recheckDays int  // aging: re-query benign IPs older than this (0 = off)
 	seeded      bool // true once the first full-window scan succeeded
 	mu          sync.Mutex // serialises scans (scheduled vs manual)
 }
@@ -29,7 +30,7 @@ type Scheduler struct {
 // a scan boundary are not missed (and a single skipped tick still overlaps).
 const scanOverlapMin = 5
 
-func New(repo *db.Repo, wz *wazuh.Client, eval *pipeline.Evaluator, intervalMin, lookbackHours int) *Scheduler {
+func New(repo *db.Repo, wz *wazuh.Client, eval *pipeline.Evaluator, intervalMin, lookbackHours, recheckDays int) *Scheduler {
 	return &Scheduler{
 		repo:        repo,
 		wazuh:       wz,
@@ -37,6 +38,7 @@ func New(repo *db.Repo, wz *wazuh.Client, eval *pipeline.Evaluator, intervalMin,
 		interval:    time.Duration(intervalMin) * time.Minute,
 		intervalMin: intervalMin,
 		lookback:    lookbackHours,
+		recheckDays: recheckDays,
 	}
 }
 
@@ -109,5 +111,11 @@ func (s *Scheduler) RunScan(ctx context.Context) pipeline.Stats {
 	}
 	log.Printf("scheduler: scan done ips=%d api=%d cache=%d",
 		stats.IPsSeen, stats.APICalls, stats.CacheHits)
+
+	// Aging pass: re-check benign IPs that haven't been verified in a while.
+	if age := s.eval.RecheckStale(ctx, s.recheckDays); age.Rechecked > 0 {
+		log.Printf("scheduler: aging rechecked=%d turned_malicious=%d",
+			age.Rechecked, age.TurnedBad)
+	}
 	return stats
 }

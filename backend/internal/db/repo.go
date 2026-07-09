@@ -19,13 +19,14 @@ func NewRepo(db *sql.DB) *Repo { return &Repo{db: db} }
 func (r *Repo) GetIP(ip string) (*model.TrackedIP, error) {
 	row := r.db.QueryRow(`
         SELECT ip, abuse_score, is_malicious, user_status,
-               first_seen, last_seen, occurrence_count
+               first_seen, last_seen, last_checked, occurrence_count
           FROM tracked_ips WHERE ip = ?`, ip)
 
 	t := &model.TrackedIP{}
 	var mal int
+	var checked sql.NullTime
 	err := row.Scan(&t.IP, &t.AbuseScore, &mal, &t.UserStatus,
-		&t.FirstSeen, &t.LastSeen, &t.OccurrenceCount)
+		&t.FirstSeen, &t.LastSeen, &checked, &t.OccurrenceCount)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -34,6 +35,9 @@ func (r *Repo) GetIP(ip string) (*model.TrackedIP, error) {
 	}
 	t.IsMalicious = mal != 0
 	t.Repetitive = t.IsMalicious && t.OccurrenceCount > 1
+	if checked.Valid {
+		t.LastChecked = checked.Time
+	}
 	return t, nil
 }
 
@@ -43,15 +47,16 @@ func (r *Repo) GetIP(ip string) (*model.TrackedIP, error) {
 func (r *Repo) Upsert(t *model.TrackedIP) error {
 	_, err := r.db.Exec(`
         INSERT INTO tracked_ips
-            (ip, abuse_score, is_malicious, user_status, first_seen, last_seen, occurrence_count)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+            (ip, abuse_score, is_malicious, user_status, first_seen, last_seen, last_checked, occurrence_count)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(ip) DO UPDATE SET
             abuse_score      = excluded.abuse_score,
             is_malicious     = excluded.is_malicious,
             last_seen        = excluded.last_seen,
+            last_checked     = excluded.last_checked,
             occurrence_count = excluded.occurrence_count`,
 		t.IP, t.AbuseScore, boolToInt(t.IsMalicious), t.UserStatus,
-		t.FirstSeen, t.LastSeen, t.OccurrenceCount)
+		t.FirstSeen, t.LastSeen, t.LastChecked, t.OccurrenceCount)
 	if err != nil {
 		return fmt.Errorf("upsert ip %q: %w", t.IP, err)
 	}
@@ -104,7 +109,7 @@ func (r *Repo) ListIPs(since time.Time, sort, order string) ([]model.TrackedIP, 
 
 	query := fmt.Sprintf(`
         SELECT ip, abuse_score, is_malicious, user_status,
-               first_seen, last_seen, occurrence_count
+               first_seen, last_seen, last_checked, occurrence_count
           FROM tracked_ips
          WHERE last_seen >= ?
          ORDER BY %s %s`, col, dir)
@@ -115,16 +120,56 @@ func (r *Repo) ListIPs(since time.Time, sort, order string) ([]model.TrackedIP, 
 	}
 	defer rows.Close()
 
+	return scanIPs(rows)
+}
+
+// ListStaleBenign returns non-malicious, non-Safe IPs whose last AbuseIPDB
+// check is older than `before` (NULL last_checked counts as stale). These are
+// the aging candidates to re-query.
+func (r *Repo) ListStaleBenign(before time.Time) ([]model.TrackedIP, error) {
+	rows, err := r.db.Query(`
+        SELECT ip, abuse_score, is_malicious, user_status,
+               first_seen, last_seen, last_checked, occurrence_count
+          FROM tracked_ips
+         WHERE is_malicious = 0
+           AND user_status != 'Safe'
+           AND (last_checked IS NULL OR last_checked < ?)`, before)
+	if err != nil {
+		return nil, fmt.Errorf("list stale benign: %w", err)
+	}
+	defer rows.Close()
+	return scanIPs(rows)
+}
+
+// UpdateReputation refreshes an IP's score/malicious verdict and marks it
+// checked. It leaves user_status, occurrence_count, and last_seen untouched.
+func (r *Repo) UpdateReputation(ip string, score int, malicious bool, checkedAt time.Time) error {
+	_, err := r.db.Exec(`
+        UPDATE tracked_ips
+           SET abuse_score = ?, is_malicious = ?, last_checked = ?
+         WHERE ip = ?`, score, boolToInt(malicious), checkedAt, ip)
+	if err != nil {
+		return fmt.Errorf("update reputation %q: %w", ip, err)
+	}
+	return nil
+}
+
+// scanIPs materializes rows of the standard tracked_ips column list.
+func scanIPs(rows *sql.Rows) ([]model.TrackedIP, error) {
 	var out []model.TrackedIP
 	for rows.Next() {
 		var t model.TrackedIP
 		var mal int
+		var checked sql.NullTime
 		if err := rows.Scan(&t.IP, &t.AbuseScore, &mal, &t.UserStatus,
-			&t.FirstSeen, &t.LastSeen, &t.OccurrenceCount); err != nil {
+			&t.FirstSeen, &t.LastSeen, &checked, &t.OccurrenceCount); err != nil {
 			return nil, fmt.Errorf("scan ip: %w", err)
 		}
 		t.IsMalicious = mal != 0
 		t.Repetitive = t.IsMalicious && t.OccurrenceCount > 1
+		if checked.Valid {
+			t.LastChecked = checked.Time
+		}
 		out = append(out, t)
 	}
 	return out, rows.Err()

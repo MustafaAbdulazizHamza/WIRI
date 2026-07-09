@@ -33,6 +33,7 @@ type TrackedIP struct {
 	UserStatus      UserStatus `json:"user_status"`
 	FirstSeen       time.Time  `json:"first_seen"`
 	LastSeen        time.Time  `json:"last_seen"`
+	LastChecked     time.Time  `json:"last_checked"` // last AbuseIPDB lookup
 	OccurrenceCount int        `json:"occurrence_count"`
 	// Repetitive is derived (not stored): a known-malicious IP seen more than once.
 	Repetitive bool `json:"repetitive"`

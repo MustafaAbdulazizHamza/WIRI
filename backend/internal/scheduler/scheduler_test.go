@@ -3,7 +3,7 @@ package scheduler
 import "testing"
 
 func TestLookbackSeedThenIncremental(t *testing.T) {
-	s := New(nil, nil, nil, 60, 24) // interval 60m, seed lookback 24h
+	s := New(nil, nil, nil, 60, 24, 7) // interval 60m, seed lookback 24h, recheck 7d
 
 	// Before any successful scan: full seed window.
 	if got := s.lookbackMinutes(); got != 24*60 {

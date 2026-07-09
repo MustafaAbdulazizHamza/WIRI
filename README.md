@@ -22,6 +22,9 @@ IPs worth caring about, without burning your AbuseIPDB API quota.
   - IPs flagged **Safe** in the UI are permanently whitelisted locally.
   - Known-malicious IPs seen again are flagged **Repetitive Malicious**
     (occurrence incremented, API bypassed).
+  - **Aging** — benign (non-malicious, non-Safe) IPs are automatically
+    re-checked every `abuseipdb.recheck_days`, catching IPs that turned
+    malicious after they were first seen.
 - ⏱️ **Efficient scheduling** — the first scan seeds the full lookback window,
   then subsequent scans only look back one interval (+overlap), so the whole
   history isn't re-queried every tick.
@@ -103,6 +106,7 @@ snake case) — env always wins over the file, so keep secrets in the environmen
 | `wazuh.min_rule_level` | process only alerts with `rule.level >= N` (`0` = all) |
 | `abuseipdb.api_key` | AbuseIPDB API key |
 | `abuseipdb.score_threshold` | `abuseConfidenceScore >` this ⇒ malicious |
+| `abuseipdb.recheck_days` | re-check benign IPs older than N days (`0` = off) |
 | `scheduler.interval_minutes` | how often the background scan runs |
 | `scheduler.lookback_hours` | initial (seed) lookback window |
 | `server.auth_secret` | shared secret for UI/API (blank = auth disabled) |

@@ -16,6 +16,9 @@ wazuh:
 abuseipdb:
   api_key: ""                          # leave blank -> set WIRI_ABUSEIPDB_API_KEY
   score_threshold: 75                  # abuseConfidenceScore > threshold => malicious
+  recheck_days: 7                      # re-query benign (non-malicious, non-Safe) IPs
+                                       # older than N days to catch ones that turned bad
+                                       # (0 = disable aging)
 
 scheduler:
   interval_minutes: 60                 # how often the background scan runs

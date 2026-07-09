@@ -78,6 +78,49 @@ func TestSafeIP_NeverCallsAPI(t *testing.T) {
 	}
 }
 
+func TestRecheckStale_BenignTurnsMalicious(t *testing.T) {
+	repo := newTestRepo(t)
+	old := time.Now().Add(-30 * 24 * time.Hour)
+	// Benign IP last checked 30 days ago.
+	repo.Upsert(&model.TrackedIP{IP: "203.0.113.7", AbuseScore: 0, IsMalicious: false,
+		UserStatus: model.StatusPending, FirstSeen: old, LastSeen: old,
+		LastChecked: old, OccurrenceCount: 1})
+
+	mock := &mockChecker{score: 90} // now scores malicious
+	e := New(repo, mock, 25)
+
+	st := e.RecheckStale(context.Background(), 7) // recheck if older than 7d
+	if st.Rechecked != 1 || st.TurnedBad != 1 {
+		t.Fatalf("age stats = %+v, want rechecked=1 turnedBad=1", st)
+	}
+	row, _ := repo.GetIP("203.0.113.7")
+	if !row.IsMalicious || row.AbuseScore != 90 {
+		t.Fatalf("row not updated: %+v", row)
+	}
+	if mock.calls != 1 {
+		t.Fatalf("expected 1 API call, got %d", mock.calls)
+	}
+}
+
+func TestRecheckStale_SkipsFreshAndSafe(t *testing.T) {
+	repo := newTestRepo(t)
+	now := time.Now()
+	old := now.Add(-30 * 24 * time.Hour)
+	// Fresh benign (checked today) — must be skipped.
+	repo.Upsert(&model.TrackedIP{IP: "203.0.113.8", UserStatus: model.StatusPending,
+		FirstSeen: now, LastSeen: now, LastChecked: now, OccurrenceCount: 1})
+	// Stale but Safe — must be skipped (permanent whitelist).
+	repo.Upsert(&model.TrackedIP{IP: "203.0.113.9", UserStatus: model.StatusSafe,
+		FirstSeen: old, LastSeen: old, LastChecked: old, OccurrenceCount: 1})
+
+	mock := &mockChecker{score: 90}
+	e := New(repo, mock, 25)
+	st := e.RecheckStale(context.Background(), 7)
+	if st.Rechecked != 0 || mock.calls != 0 {
+		t.Fatalf("expected no rechecks, got %+v calls=%d", st, mock.calls)
+	}
+}
+
 func TestRepetitiveMalicious_BypassesAPIAndIncrements(t *testing.T) {
 	repo := newTestRepo(t)
 	now := time.Now()

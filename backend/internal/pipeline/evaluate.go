@@ -79,10 +79,52 @@ func (e *Evaluator) Evaluate(ctx context.Context, ips []string) Stats {
 			UserStatus:      model.StatusPending,
 			FirstSeen:       now,
 			LastSeen:        now,
+			LastChecked:     now,
 			OccurrenceCount: 1,
 		}
 		if err := e.repo.Upsert(rec); err != nil {
 			log.Printf("pipeline: upsert %s: %v", ip, err)
+		}
+	}
+	return st
+}
+
+// AgeStats summarises one aging (recheck) pass.
+type AgeStats struct {
+	Rechecked    int // benign IPs re-queried
+	TurnedBad    int // of those, newly flagged malicious
+}
+
+// RecheckStale re-queries benign (non-malicious, non-Safe) IPs whose last check
+// is older than recheckDays, updating their verdict. Catches IPs that became
+// malicious since first seen. recheckDays <= 0 disables aging.
+func (e *Evaluator) RecheckStale(ctx context.Context, recheckDays int) AgeStats {
+	var st AgeStats
+	if recheckDays <= 0 {
+		return st
+	}
+	now := e.now()
+	before := now.Add(-time.Duration(recheckDays) * 24 * time.Hour)
+
+	stale, err := e.repo.ListStaleBenign(before)
+	if err != nil {
+		log.Printf("aging: list stale: %v", err)
+		return st
+	}
+	for _, t := range stale {
+		res, err := e.checker.Check(ctx, t.IP)
+		if err != nil {
+			log.Printf("aging: abuseipdb %s: %v", t.IP, err)
+			continue
+		}
+		malicious := res.AbuseConfidenceScore > e.threshold
+		if err := e.repo.UpdateReputation(t.IP, res.AbuseConfidenceScore, malicious, now); err != nil {
+			log.Printf("aging: update %s: %v", t.IP, err)
+			continue
+		}
+		st.Rechecked++
+		if malicious {
+			st.TurnedBad++
 		}
 	}
 	return st

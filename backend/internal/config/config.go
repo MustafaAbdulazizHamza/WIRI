@@ -23,6 +23,9 @@ type WazuhConfig struct {
 type AbuseIPDBConfig struct {
 	APIKey         string `yaml:"api_key"`
 	ScoreThreshold int    `yaml:"score_threshold"`
+	// RecheckDays re-queries benign (non-malicious, non-Safe) IPs whose last
+	// check is older than this, catching IPs that turned malicious. 0 disables.
+	RecheckDays int `yaml:"recheck_days"`
 }
 
 type SchedulerConfig struct {
@@ -73,7 +76,7 @@ func Load(path string) (*Config, error) {
 func defaults() *Config {
 	return &Config{
 		Wazuh:     WazuhConfig{Index: "wazuh-alerts-*", VerifyTLS: false},
-		AbuseIPDB: AbuseIPDBConfig{ScoreThreshold: 25},
+		AbuseIPDB: AbuseIPDBConfig{ScoreThreshold: 25, RecheckDays: 7},
 		Scheduler: SchedulerConfig{IntervalMinutes: 15, LookbackHours: 24},
 		Server:    ServerConfig{Host: "0.0.0.0", Port: 8080, DBPath: "wiri.db"},
 	}
@@ -90,6 +93,7 @@ func (c *Config) applyEnv() {
 
 	setStr(&c.AbuseIPDB.APIKey, "WIRI_ABUSEIPDB_API_KEY")
 	setInt(&c.AbuseIPDB.ScoreThreshold, "WIRI_ABUSEIPDB_SCORE_THRESHOLD")
+	setInt(&c.AbuseIPDB.RecheckDays, "WIRI_ABUSEIPDB_RECHECK_DAYS")
 
 	setInt(&c.Scheduler.IntervalMinutes, "WIRI_SCHEDULER_INTERVAL_MINUTES")
 	setInt(&c.Scheduler.LookbackHours, "WIRI_SCHEDULER_LOOKBACK_HOURS")
