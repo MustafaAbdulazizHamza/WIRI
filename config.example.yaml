@@ -1,0 +1,30 @@
+# Wazuh IP Reputation Intel (WIRI) — configuration TEMPLATE.
+# Copy to config.yaml and fill in. config.yaml is git-ignored (never commit secrets).
+#   cp config.example.yaml config.yaml
+# Secrets are best supplied via environment variables (env wins over file):
+#   WIRI_WAZUH_PASSWORD, WIRI_ABUSEIPDB_API_KEY, ...
+# Env var pattern: WIRI_<SECTION>_<KEY> in upper snake case.
+
+wazuh:
+  url: "https://wazuh.indexer:9200"   # Wazuh Indexer (Elasticsearch-compatible) base URL
+  username: "admin"
+  password: ""                         # leave blank -> set WIRI_WAZUH_PASSWORD
+  index: "wazuh-alerts-*"             # alert index / index pattern
+  verify_tls: false                    # false = InsecureSkipVerify (self-signed indexer cert)
+  min_rule_level: 5                    # only process alerts with rule.level >= N (0 = no filter)
+
+abuseipdb:
+  api_key: ""                          # leave blank -> set WIRI_ABUSEIPDB_API_KEY
+  score_threshold: 75                  # abuseConfidenceScore > threshold => malicious
+
+scheduler:
+  interval_minutes: 60                 # how often the background scan runs
+  lookback_hours: 24                   # query alerts from the last N hours
+
+server:
+  host: "0.0.0.0"
+  port: 8080
+  ssl_enabled: false                   # TLS is terminated by the Nginx reverse proxy
+  db_path: "wiri.db"                   # SQLite database file path
+  auth_secret: ""                      # shared secret to access UI/API (no username);
+                                       # blank = auth OFF. Prefer WIRI_SERVER_AUTH_SECRET.

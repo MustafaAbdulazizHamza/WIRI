@@ -1,0 +1,42 @@
+services:
+  backend:
+    build: ./backend
+    container_name: wiri-backend
+    restart: unless-stopped
+    # Config is bind-mounted read-only; secrets via env (env overrides file).
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - wiri-data:/data
+    environment:
+      # Override secrets here or via a .env file (docker compose auto-loads .env).
+      WIRI_ABUSEIPDB_API_KEY: ${WIRI_ABUSEIPDB_API_KEY:-}
+      WIRI_WAZUH_PASSWORD: ${WIRI_WAZUH_PASSWORD:-}
+      # Shared-secret gate for the UI/API (no username). Empty => auth disabled.
+      WIRI_SERVER_AUTH_SECRET: ${WIRI_SERVER_AUTH_SECRET:-}
+    expose:
+      - "8080"
+    # Wazuh Indexer runs on the host; reach it from the container via the docker
+    # bridge gateway. Point wazuh.url at https://host.docker.internal:9200.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - wiri
+
+  frontend:
+    build: ./frontend
+    container_name: wiri-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    # Dashboard reachable at https://localhost:8080 (host 8080 -> Nginx TLS 443).
+    ports:
+      - "8080:443"
+    networks:
+      - wiri
+
+volumes:
+  wiri-data:
+
+networks:
+  wiri:
+    driver: bridge
